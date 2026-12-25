@@ -287,7 +287,8 @@ async function gem(parts,json,contents){
     const d=await r.json();const t=((d.candidates&&d.candidates[0]&&d.candidates[0].content&&d.candidates[0].content.parts)||[]).map(p=>p.text||"").join("");
     if(!t)throw new Error("empty");return t}
 }
-const errMsg=e=>{const c=e.message,b=e.body||"";
+const errMsg=e=>{const c=e&&e.message,b=(e&&e.body)||"";
+  if(c==="img")return "تعذّر تحميل صورة الصفحة "+e.pg+". تحقق أنها مرفوعة على GitHub وأن الاتصال مستقر.";
   if(c==="nokey")return "";
   if(/location is not supported/i.test(b))return "خدمة Gemini غير متاحة في موقعك الحالي. فعّل VPN لكل التطبيقات وأضف هذا التطبيق إلى قائمة التطبيقات المسموحة إن لزم.";
   if(c==="429")return "وصلت إلى الحد المجاني مؤقتاً. انتظر دقيقة ثم حاول مجدداً.";
@@ -440,7 +441,7 @@ $("spd").onclick=()=>{rate=rate===1?0.8:rate===0.8?1.2:1;if(playing)go();else re
 $("sx").onclick=()=>{playing=false;stopTTS();$("show").style.display="none"};
 
 /* اختبر نفسك */
-function pageB64(p,w,bk){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,w/i.naturalWidth);c.width=i.naturalWidth*k;c.height=i.naturalHeight*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.7).split(",")[1])};i.onerror=no;i.src=(bk||B).src(p)})}
+function pageB64(p,w,bk){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,w/i.naturalWidth);c.width=i.naturalWidth*k;c.height=i.naturalHeight*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.7).split(",")[1])};i.onerror=()=>no(Object.assign(new Error("img"),{pg:p}));i.src=(bk||B).src(p)})}
 async function quiz(){
   const l=lessonOf(n);setCrop(false);
   open_("<h3>"+ic("bulb")+" اختبر نفسك: "+esc(l.t)+"</h3><div class='ans' id='qa'>⏳ أحضّر الأسئلة من صفحات الدرس…</div>");
@@ -470,6 +471,7 @@ ib2.innerHTML="<div class='ico'>"+ic("dl")+"</div><div><b>ثبّت التطبي�
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();dp=e;ib2.style.display="flex"});
 ib2.onclick=async()=>{if(!dp)return;dp.prompt();try{await dp.userChoice}catch(e){}dp=null;ib2.style.display="none"};
 window.addEventListener("appinstalled",()=>{ib2.style.display="none"});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 function pickPhoto(){
   open_("<h3>اشرح صورة</h3><div class='acts'><button class='pri' id='pc1'>"+ic("cam")+"التقاط صورة</button><button class='pri' id='pc2'>"+ic("gal")+"من المعرض</button></div><p style='color:var(--mut);font-size:13px'>اجعل الصورة واضحة ومضاءة جيداً. وبعد فتحها يمكنك تحديد جزء منها فقط.</p>");
@@ -595,17 +597,17 @@ function adminSheet(){
   $("ago").onclick=()=>admRun(bk());$("astop").onclick=()=>{adm=false};$("adl").onclick=()=>admExport(bk().id);
 }
 async function admRun(bk){
-  if(adm)return;adm=true;const lg=$("alog"),ls=build(bk).filter(l=>!SKIP.test(l.t));let done=0,q429=0,hit=false;
+  if(adm)return;adm=true;const lg=$("alog"),ls=build(bk).filter(l=>!SKIP.test(l.t));let done=0,q429=0,hit=false,failed=[];
   for(const l of ls){
     if(!adm)break;if(getAn(bk,l.s)){done++;continue}
     lg.textContent="⏳ "+l.t+" ("+(done+1)+"/"+ls.length+")";
     for(let tr=0;tr<3&&adm;tr++){
       try{const o=await genAnalysis(bk,l);if(!jset("an:"+bk.id+":"+l.s,o)){lg.textContent="الذاكرة ممتلئة. نزّل الملف أولاً ثم امسح بيانات الموقع.";adm=false}done++;q429=0;break}
-      catch(e){if(e.message==="429"){q429++;if(q429>=3){hit=true;adm=false;break}lg.textContent="⏸ وصلنا إلى الحد المجاني، انتظار دقيقة… ("+q429+"/3)";await new Promise(r=>setTimeout(r,65000))}else{lg.textContent="⚠️ تعذّر: "+l.t+" "+(errMsg(e)||"");await new Promise(r=>setTimeout(r,3000));break}}
+      catch(e){if(e.message==="429"){q429++;if(q429>=3){hit=true;adm=false;break}lg.textContent="⏸ وصلنا إلى الحد المجاني، انتظار دقيقة… ("+q429+"/3)";await new Promise(r=>setTimeout(r,65000))}else{lg.textContent="⚠️ تعذّر: "+l.t+" "+(errMsg(e)||"")+(tr<2?" — إعادة المحاولة…":"");await new Promise(r=>setTimeout(r,tr<2?8000:3000));if(tr>=2){failed.push(l.t);break}}}
     }
     await new Promise(r=>setTimeout(r,4000));
   }
-  const st=adm;adm=false;lg.textContent=(hit?"⏹ وصلت إلى الحد المجاني اليومي. أكمل غداً بعد التجدد. ":st?"انتهى: ":"توقّف: ")+done+" / "+ls.length+" درساً جاهزاً.";
+  const st=adm;adm=false;lg.textContent=(hit?"⏹ وصلت إلى الحد المجاني اليومي. أكمل غداً بعد التجدد. ":st?"انتهى: ":"توقّف: ")+done+" / "+ls.length+" درساً جاهزاً."+(failed.length?"\nدروس لم تكتمل (أعد التشغيل لإكمالها): "+failed.join("، "):"");
 }
 function admExport(id){
   const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.indexOf("an:"+id+":")===0){const v=JSON.parse(localStorage.getItem(k));o[v.s]=v}}
@@ -620,12 +622,13 @@ function dlState(){
 async function dlBook(){
   const bk=B,c=await caches.open("pages");
   if(ld("dl:"+bk.id)==="1"){for(let p=1;p<=bk.total;p++)await c.delete(new URL(bk.src(p),location.href));sv("dl:"+bk.id,"");dlState();return}
-  if(dling)return;dling=true;let ok=0;
+  if(dling)return;dling=true;let ok=0;try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}
   try{
     for(let p=1;p<=bk.total;p+=6){
       await Promise.all([0,1,2,3,4,5].map(async k=>{const q=p+k;if(q>bk.total)return;const u=bk.src(q);if(!(await c.match(u)))await c.add(u);ok++}));
       const e=$("dls");if(e&&B===bk)e.textContent="جاري التحميل… "+Math.min(ok,bk.total)+" / "+bk.total;
     }
+    try{await fetch("analysis/"+bk.id+".json")}catch(e){}
     sv("dl:"+bk.id,"1");
   }catch(e){const x=$("dls");if(x)x.textContent="توقّف التحميل. تحقق من الاتصال وأعد المحاولة.";dling=false;return}
   dling=false;if(B===bk)dlState();
